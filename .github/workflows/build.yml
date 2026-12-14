@@ -1,0 +1,38 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Распаковать проект
+        run: |
+          if [ -f MiniOffice.zip ]; then unzip -q -o MiniOffice.zip; fi
+          if [ -d MiniOffice ]; then echo "DIR=MiniOffice" >> $GITHUB_ENV; else echo "DIR=." >> $GITHUB_ENV; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Собрать APK
+        working-directory: ${{ env.DIR }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Выложить APK в Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Сборка ${{ github.run_number }}
+          files: ${{ env.DIR }}/app/build/outputs/apk/debug/app-debug.apk
