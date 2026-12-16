@@ -1,0 +1,40 @@
+name: Создать ключ загрузки (один раз)
+
+# Запускать ОДИН раз, до первой сборки для Google Play.
+# Перед запуском добавьте секрет UPLOAD_KEY_PASSWORD (свой пароль, 12+ символов):
+# Settings → Secrets and variables → Actions → New repository secret.
+on:
+  workflow_dispatch:
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Не перезаписывать существующий ключ
+        run: |
+          if [ -f upload.jks ]; then
+            echo "::error::В репозитории уже есть upload.jks. Новый ключ не создаётся, чтобы не потерять старый."
+            exit 1
+          fi
+
+      - name: Создать ключ
+        env:
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ ${#UPLOAD_KEY_PASSWORD} -lt 12 ]; then
+            echo "::error::Секрет UPLOAD_KEY_PASSWORD не задан или короче 12 символов."
+            exit 1
+          fi
+          keytool -genkeypair -keystore upload.jks -storetype PKCS12 -keyalg RSA -keysize 4096 \
+            -validity 10000 -alias upload -dname "CN=MiniOffice upload key" \
+            -storepass "$UPLOAD_KEY_PASSWORD" -keypass "$UPLOAD_KEY_PASSWORD"
+          keytool -list -keystore upload.jks -storepass "$UPLOAD_KEY_PASSWORD" | grep -i "SHA-256"
+
+      - name: Отдать файл ключа
+        uses: actions/upload-artifact@v4
+        with:
+          name: upload-key
+          path: upload.jks
+          retention-days: 1

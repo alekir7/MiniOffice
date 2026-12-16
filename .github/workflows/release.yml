@@ -1,0 +1,61 @@
+name: Release для Google Play
+
+# Запуск вручную: Actions → «Release для Google Play» → Run workflow.
+# Нужен секрет репозитория UPLOAD_KEY_PASSWORD (Settings → Secrets and variables → Actions).
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Распаковать проект
+        run: |
+          if [ -f MiniOffice.zip ]; then unzip -q -o MiniOffice.zip; fi
+          if [ -d MiniOffice ]; then echo "DIR=MiniOffice" >> $GITHUB_ENV; else echo "DIR=." >> $GITHUB_ENV; fi
+
+      - name: Положить ключ загрузки в проект
+        run: |
+          if [ ! -f upload.jks ]; then
+            echo "::error::Нет файла upload.jks в корне репозитория. Сначала запустите «Создать ключ загрузки (один раз)» и загрузите полученный upload.jks в репозиторий."
+            exit 1
+          fi
+          cp upload.jks "$DIR/app/upload.jks"
+
+      - name: Проверить секрет
+        env:
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$UPLOAD_KEY_PASSWORD" ]; then
+            echo "::error::Нет секрета UPLOAD_KEY_PASSWORD. Добавьте его: Settings → Secrets and variables → Actions → New repository secret."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Собрать AAB и APK (release)
+        working-directory: ${{ env.DIR }}
+        env:
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --stacktrace
+
+      - name: Номер версии
+        run: echo "Загрузите app-release.aab в Play Console. versionCode = $((100 + ${{ github.run_number }}))"
+
+      - name: Сохранить файлы для Google Play
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniOffice-release-${{ github.run_number }}
+          path: |
+            ${{ env.DIR }}/app/build/outputs/bundle/release/app-release.aab
+            ${{ env.DIR }}/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
